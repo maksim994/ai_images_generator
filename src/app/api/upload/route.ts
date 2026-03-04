@@ -15,22 +15,28 @@ export async function POST(request: NextRequest) {
 
   try {
     const formData = await request.formData();
-    const files = formData.getAll("images").filter((f): f is File => f instanceof File);
+    // Avoid instanceof File - File may not be defined in Node.js environment
+    const isFileLike = (f: FormDataEntryValue): boolean =>
+      f != null && typeof f === "object" && "arrayBuffer" in f && typeof (f as Blob).arrayBuffer === "function";
 
-    if (!files?.length) {
+    const allEntries = formData.getAll("images").filter(isFileLike) as Blob[];
+
+    if (!allEntries.length) {
       return NextResponse.json({ error: "No files provided" }, { status: 400 });
     }
 
-    const toProcess = files
-      .filter((f) => f instanceof File && ALLOWED_TYPES.includes(f.type) && f.size <= MAX_SIZE)
+    const toProcess = allEntries
+      .filter((f) => ALLOWED_TYPES.includes((f as Blob & { type?: string }).type || "") && (f as Blob).size <= MAX_SIZE)
       .slice(0, MAX_FILES);
 
     const urls: string[] = [];
 
     for (const file of toProcess) {
-      const buffer = Buffer.from(await file.arrayBuffer());
+      const blob = file as Blob & { type?: string };
+      const buffer = Buffer.from(await blob.arrayBuffer());
       const id = randomUUID();
-      const url = await uploadReferenceImage(id, buffer, file.type, userId);
+      const contentType = blob.type || "image/png";
+      const url = await uploadReferenceImage(id, buffer, contentType, userId);
       urls.push(url);
     }
 
